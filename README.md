@@ -18,6 +18,12 @@ Install to `/usr/local/bin/nightshift`:
 ./install.sh
 ```
 
+If `/usr/local/bin` is not writable by your user, run:
+
+```sh
+sudo ./install.sh
+```
+
 Install to a custom prefix:
 
 ```sh

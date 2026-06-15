@@ -8,6 +8,13 @@ target_dir="$prefix/bin"
 target="$target_dir/nightshift"
 source="$script_dir/nightshift.m"
 
+print_permission_help() {
+    echo "install.sh: cannot write to $target_dir" >&2
+    echo "install.sh: try one of these commands:" >&2
+    echo "  sudo env PREFIX=\"$prefix\" \"$0\"" >&2
+    echo "  PREFIX=\"\$HOME/.local\" \"$0\"" >&2
+}
+
 if [ ! -f "$source" ]; then
     echo "install.sh: cannot find $source" >&2
     exit 1
@@ -35,7 +42,15 @@ if ! clang -O2 -fobjc-arc -framework Foundation -x objective-c "$source" -o "$bi
 fi
 
 if [ ! -d "$target_dir" ]; then
-    mkdir -p "$target_dir" || exit 1
+    if ! mkdir -p "$target_dir"; then
+        print_permission_help
+        exit 1
+    fi
+fi
+
+if [ ! -w "$target_dir" ]; then
+    print_permission_help
+    exit 1
 fi
 
 install -m 0755 "$bin" "$target" || exit 1
