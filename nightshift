@@ -1,0 +1,129 @@
+#!/bin/sh
+
+usage() {
+    cat >&2 <<'EOF'
+nightshift - toggle macOS Night Shift from the command line.
+
+Usage:
+  nightshift toggle
+
+Commands:
+  toggle    Turn Night Shift on if it is off, or off if it is on.
+
+Examples:
+  nightshift toggle        Toggle the installed command.
+
+Notes:
+  Requires macOS with Night Shift support and Xcode Command Line Tools.
+  Uses the private CoreBrightness framework, so future macOS releases may
+  change or remove the underlying system API.
+EOF
+}
+
+if [ "$#" -ne 1 ] || [ "$1" != "toggle" ]; then
+    usage
+    exit 64
+fi
+
+if ! command -v clang >/dev/null 2>&1; then
+    echo "nightshift: clang not found. Install Xcode Command Line Tools." >&2
+    exit 127
+fi
+
+tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/nightshift.XXXXXX") || {
+    echo "nightshift: failed to create temporary directory" >&2
+    exit 1
+}
+src="$tmp_dir/helper.m"
+bin="$tmp_dir/helper"
+
+cleanup() {
+    rm -rf "$tmp_dir"
+}
+trap cleanup EXIT HUP INT TERM
+
+cat > "$src" <<'EOF'
+#import <Foundation/Foundation.h>
+#import <objc/message.h>
+#import <objc/runtime.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <string.h>
+
+typedef struct {
+    int hour;
+    int minute;
+} CBBlueLightScheduleTime;
+
+typedef struct {
+    CBBlueLightScheduleTime fromTime;
+    CBBlueLightScheduleTime toTime;
+} CBBlueLightSchedule;
+
+typedef struct {
+    bool active;
+    bool enabled;
+    bool sunSchedulePermitted;
+    int mode;
+    CBBlueLightSchedule schedule;
+    unsigned long long disableFlags;
+    bool available;
+} CBBlueLightStatus;
+
+static int fail(const char *message) {
+    fprintf(stderr, "nightshift: %s\n", message);
+    return 1;
+}
+
+int main(int argc, const char *argv[]) {
+    @autoreleasepool {
+        if (argc != 2 || strcmp(argv[1], "toggle") != 0) {
+            return fail("internal usage error");
+        }
+
+        NSBundle *bundle = [NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/CoreBrightness.framework"];
+        if (bundle == nil || ![bundle load]) {
+            return fail("failed to load CoreBrightness.framework");
+        }
+
+        Class clientClass = NSClassFromString(@"CBBlueLightClient");
+        if (clientClass == nil) {
+            return fail("CBBlueLightClient is unavailable on this macOS version");
+        }
+
+        id client = [[clientClass alloc] init];
+        if (client == nil) {
+            return fail("failed to create CBBlueLightClient");
+        }
+
+        SEL getStatusSelector = NSSelectorFromString(@"getBlueLightStatus:");
+        SEL setEnabledSelector = NSSelectorFromString(@"setEnabled:");
+        if (![client respondsToSelector:getStatusSelector] || ![client respondsToSelector:setEnabledSelector]) {
+            return fail("Night Shift methods are unavailable on this macOS version");
+        }
+
+        CBBlueLightStatus status = {0};
+        bool gotStatus = ((bool (*)(id, SEL, CBBlueLightStatus *))objc_msgSend)(client, getStatusSelector, &status);
+        if (!gotStatus) {
+            return fail("failed to read Night Shift status");
+        }
+
+        bool nextEnabled = !status.enabled;
+        bool changed = ((bool (*)(id, SEL, bool))objc_msgSend)(client, setEnabledSelector, nextEnabled);
+        if (!changed) {
+            return fail("failed to update Night Shift status");
+        }
+
+        printf("Night Shift %s\n", nextEnabled ? "enabled" : "disabled");
+    }
+
+    return 0;
+}
+EOF
+
+if ! clang -fobjc-arc -framework Foundation -x objective-c "$src" -o "$bin"; then
+    echo "nightshift: failed to compile helper" >&2
+    exit 1
+fi
+
+"$bin" "$1"
