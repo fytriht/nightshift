@@ -1,48 +1,3 @@
-#!/bin/sh
-
-usage() {
-    cat >&2 <<'EOF'
-nightshift - toggle macOS Night Shift from the command line.
-
-Usage:
-  nightshift toggle
-
-Commands:
-  toggle    Turn Night Shift on if it is off, or off if it is on.
-
-Examples:
-  nightshift toggle        Toggle the installed command.
-
-Notes:
-  Requires macOS with Night Shift support and Xcode Command Line Tools.
-  Uses the private CoreBrightness framework, so future macOS releases may
-  change or remove the underlying system API.
-EOF
-}
-
-if [ "$#" -ne 1 ] || [ "$1" != "toggle" ]; then
-    usage
-    exit 64
-fi
-
-if ! command -v clang >/dev/null 2>&1; then
-    echo "nightshift: clang not found. Install Xcode Command Line Tools." >&2
-    exit 127
-fi
-
-tmp_dir=$(mktemp -d "${TMPDIR:-/tmp}/nightshift.XXXXXX") || {
-    echo "nightshift: failed to create temporary directory" >&2
-    exit 1
-}
-src="$tmp_dir/helper.m"
-bin="$tmp_dir/helper"
-
-cleanup() {
-    rm -rf "$tmp_dir"
-}
-trap cleanup EXIT HUP INT TERM
-
-cat > "$src" <<'EOF'
 #import <Foundation/Foundation.h>
 #import <objc/message.h>
 #import <objc/runtime.h>
@@ -75,12 +30,35 @@ static int fail(const char *message) {
     return 1;
 }
 
-int main(int argc, const char *argv[]) {
-    @autoreleasepool {
-        if (argc != 2 || strcmp(argv[1], "toggle") != 0) {
-            return fail("internal usage error");
-        }
+static void print_usage(FILE *stream) {
+    fputs(
+        "nightshift - toggle macOS Night Shift from the command line.\n"
+        "\n"
+        "Usage:\n"
+        "  nightshift toggle\n"
+        "\n"
+        "Commands:\n"
+        "  toggle    Turn Night Shift on if it is off, or off if it is on.\n",
+        stream
+    );
+}
 
+static int usage_error(void) {
+    print_usage(stderr);
+    return 64;
+}
+
+int main(int argc, const char *argv[]) {
+    if (argc == 2 && (strcmp(argv[1], "--help") == 0 || strcmp(argv[1], "-h") == 0)) {
+        print_usage(stdout);
+        return 0;
+    }
+
+    if (argc != 2 || strcmp(argv[1], "toggle") != 0) {
+        return usage_error();
+    }
+
+    @autoreleasepool {
         NSBundle *bundle = [NSBundle bundleWithPath:@"/System/Library/PrivateFrameworks/CoreBrightness.framework"];
         if (bundle == nil || ![bundle load]) {
             return fail("failed to load CoreBrightness.framework");
@@ -119,11 +97,3 @@ int main(int argc, const char *argv[]) {
 
     return 0;
 }
-EOF
-
-if ! clang -fobjc-arc -framework Foundation -x objective-c "$src" -o "$bin"; then
-    echo "nightshift: failed to compile helper" >&2
-    exit 1
-fi
-
-"$bin" "$1"

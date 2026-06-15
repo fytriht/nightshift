@@ -24,19 +24,13 @@ Install to a custom prefix:
 PREFIX="$HOME/.local" ./install.sh
 ```
 
-The installer copies the executable script to `$PREFIX/bin/nightshift`.
-Make sure that directory is in your `PATH`.
-
-## Run Without Installing
-
-```sh
-./nightshift toggle
-```
+The installer compiles a native executable to `$PREFIX/bin/nightshift`. Make
+sure that directory is in your `PATH`.
 
 ## Requirements
 
 - macOS with Night Shift support
-- Xcode Command Line Tools, including `clang`
+- Xcode Command Line Tools, including `clang`, for install
 
 Install the command line tools with:
 
@@ -50,5 +44,5 @@ This tool uses the private macOS `CoreBrightness` framework. Apple does not
 provide a stable public Night Shift command-line API, so future macOS releases
 may change or remove the underlying private methods.
 
-The script compiles a small temporary Objective-C helper at runtime, runs it,
-and removes the temporary files before exiting.
+The installer compiles the Objective-C source ahead of time, so the installed
+command does not invoke `clang` during `nightshift toggle`.
